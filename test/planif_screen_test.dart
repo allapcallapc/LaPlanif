@@ -6711,6 +6711,8 @@ void main() {
                 AnchorItem(name: 'Chicken thighs', store: 'IGA', role: AnchorRole.protein),
                 AnchorItem.pantry('Basmati rice'),
                 AnchorItem(name: 'Brocoli', store: 'IGA', role: AnchorRole.vegetable),
+                AnchorItem.pantry('Persil', role: AnchorRole.other),
+                AnchorItem.pantry('Pois chiches', role: AnchorRole.other),
               ],
               note: 'Chicken and broccoli.',
             ),
@@ -6721,6 +6723,7 @@ void main() {
               portionsPerMeal: 2,
               anchorItems: [
                 AnchorItem(name: 'Tofu', store: 'IGA', role: AnchorRole.protein),
+                AnchorItem.pantry('Pois chiches', role: AnchorRole.protein),
                 AnchorItem.pantry('Quinoa'),
                 AnchorItem(name: 'Carottes', store: 'IGA', role: AnchorRole.vegetable),
               ],
@@ -6733,6 +6736,7 @@ void main() {
               portionsPerMeal: 2,
               anchorItems: [
                 AnchorItem(name: 'Saumon', store: 'IGA', role: AnchorRole.protein),
+                AnchorItem.pantry('Pois chiches', role: AnchorRole.protein),
                 AnchorItem.pantry('Couscous'),
               ],
               note: 'Salmon.',
@@ -6760,6 +6764,17 @@ void main() {
     // The protein is what a meal is planned around, so it doesn't move.
     expect(swapButton(0, 'Chicken thighs'), findsNothing);
 
+    // Every other meal already has chickpeas, so there's nowhere to swap them.
+    await _tapVisible(tester, swapButton(0, 'Pois chiches'));
+    expect(find.text('No other meal to swap Pois chiches with.'), findsOneWidget);
+    expect(find.text('Swap Pois chiches with another meal'), findsNothing);
+
+    // An extra item can move to either supper, which have no extras.
+    await _tapVisible(tester, swapButton(0, 'Persil'));
+    expect(find.text('No extra item - moves Persil there'), findsNWidgets(2));
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+
     // Lunch's vegetable: trade it for the tofu supper's, or move it to the
     // fish supper, which has none.
     await tester.tap(swapButton(0, 'Brocoli'));
@@ -6784,8 +6799,8 @@ void main() {
     expect(find.text('Recipe ready - changing these items discards it.'), findsNothing);
 
     var draft = await draftRepository.load();
-    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Basmati rice', 'Carottes']);
-    expect(draft.preview.slots[1].anchorItems.map((a) => a.name), ['Tofu', 'Quinoa', 'Brocoli']);
+    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Basmati rice', 'Carottes', 'Persil', 'Pois chiches']);
+    expect(draft.preview.slots[1].anchorItems.map((a) => a.name), ['Tofu', 'Pois chiches', 'Quinoa', 'Brocoli']);
     expect(draft.slotRecipes, [null, null, null]);
 
     // Carbs trade too, keeping one carb per meal.
@@ -6806,8 +6821,8 @@ void main() {
     );
 
     draft = await draftRepository.load();
-    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Couscous']);
-    expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Saumon', 'Basmati rice', 'Carottes']);
+    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Couscous', 'Persil', 'Pois chiches']);
+    expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Saumon', 'Pois chiches', 'Basmati rice', 'Carottes']);
     expect(draft.preview.slots[2].anchorItems.last.role, AnchorRole.vegetable);
   });
 

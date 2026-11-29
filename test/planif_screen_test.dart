@@ -6675,6 +6675,142 @@ void main() {
     expect(inRow(1, 'protein', 'Tofu'), findsOneWidget);
   });
 
+  testWidgets('swaps an ingredient with the same part of another meal, or moves it to a meal without one', (
+    tester,
+  ) async {
+    _useTallView(tester);
+    final draftRepository = MealPlanDraftRepository();
+    const lunchRecipe = MealSlotFull(
+      mealType: MealType.lunch,
+      protein: 'meat',
+      count: 3,
+      portionsPerMeal: 2,
+      proteinComponent: MealComponent(type: MealComponentType.simpleSide, name: 'Chicken', usesWeeklyDeal: true),
+      carbComponent: MealComponent(type: MealComponentType.simpleSide, name: 'Rice', usesWeeklyDeal: false),
+      vegetableComponent: MealComponent(type: MealComponentType.simpleSide, name: 'Broccoli', usesWeeklyDeal: true),
+    );
+    await draftRepository.save(
+      const MealPlanDraft(
+        config: MealPlanConfig(
+          portionsPerMeal: 2,
+          diversityWindowDays: 28,
+          mealSlots: [
+            MealSlot(id: 'lunch-meat', mealType: MealType.lunch, protein: 'meat', count: 3),
+            MealSlot(id: 'supper-tofu', mealType: MealType.supper, protein: 'tofu', count: 2),
+            MealSlot(id: 'supper-fish', mealType: MealType.supper, protein: 'fish', count: 2),
+          ],
+        ),
+        preview: MealPlanPreview(
+          slots: [
+            MealSlotPreview(
+              mealType: MealType.lunch,
+              protein: 'meat',
+              count: 3,
+              portionsPerMeal: 2,
+              anchorItems: [
+                AnchorItem(name: 'Chicken thighs', store: 'IGA', role: AnchorRole.protein),
+                AnchorItem.pantry('Basmati rice'),
+                AnchorItem(name: 'Brocoli', store: 'IGA', role: AnchorRole.vegetable),
+              ],
+              note: 'Chicken and broccoli.',
+            ),
+            MealSlotPreview(
+              mealType: MealType.supper,
+              protein: 'tofu',
+              count: 2,
+              portionsPerMeal: 2,
+              anchorItems: [
+                AnchorItem(name: 'Tofu', store: 'IGA', role: AnchorRole.protein),
+                AnchorItem.pantry('Quinoa'),
+                AnchorItem(name: 'Carottes', store: 'IGA', role: AnchorRole.vegetable),
+              ],
+              note: 'Tofu bowl.',
+            ),
+            MealSlotPreview(
+              mealType: MealType.supper,
+              protein: 'fish',
+              count: 2,
+              portionsPerMeal: 2,
+              anchorItems: [
+                AnchorItem(name: 'Saumon', store: 'IGA', role: AnchorRole.protein),
+                AnchorItem.pantry('Couscous'),
+              ],
+              note: 'Salmon.',
+            ),
+          ],
+        ),
+        slotRecipes: [lunchRecipe, null, null],
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: PlanifScreen(repository: StoreConfigRepository(), mealPlanDraftRepository: draftRepository),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Continue planning'));
+    await tester.pumpAndSettle();
+
+    Finder inRow(int slot, String role, String name) =>
+        find.descendant(of: find.byKey(ValueKey('role-$slot-$role')), matching: _anchor(slot, name));
+    Finder swapButton(int slot, String name) =>
+        find.descendant(of: _anchor(slot, name), matching: find.byTooltip('Swap with another meal'));
+
+    // The protein is what a meal is planned around, so it doesn't move.
+    expect(swapButton(0, 'Chicken thighs'), findsNothing);
+
+    // Lunch's vegetable: trade it for the tofu supper's, or move it to the
+    // fish supper, which has none.
+    await tester.tap(swapButton(0, 'Brocoli'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swap Brocoli with another meal'), findsOneWidget);
+    expect(find.text('Trade for Carottes'), findsOneWidget);
+    expect(find.text('No vegetable - moves Brocoli there'), findsOneWidget);
+
+    // Cancel changes nothing.
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(inRow(0, 'vegetable', 'Brocoli'), findsOneWidget);
+
+    await tester.tap(swapButton(0, 'Brocoli'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trade for Carottes'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swapped Brocoli with Carottes (Supper · tofu).'), findsOneWidget);
+    expect(inRow(0, 'vegetable', 'Carottes'), findsOneWidget);
+    expect(_anchor(0, 'Brocoli'), findsNothing);
+    // Lunch's recipe no longer matches its ingredients.
+    expect(find.text('Recipe ready - changing these items discards it.'), findsNothing);
+
+    var draft = await draftRepository.load();
+    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Basmati rice', 'Carottes']);
+    expect(draft.preview.slots[1].anchorItems.map((a) => a.name), ['Tofu', 'Quinoa', 'Brocoli']);
+    expect(draft.slotRecipes, [null, null, null]);
+
+    // Carbs trade too, keeping one carb per meal.
+    await tester.tap(swapButton(0, 'Basmati rice'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Trade for Couscous'));
+    await tester.pumpAndSettle();
+    expect(inRow(0, 'carb', 'Couscous'), findsOneWidget);
+
+    // Moving to a meal with no vegetable adds it there and leaves this row empty.
+    await tester.tap(swapButton(0, 'Carottes'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('No vegetable - moves Carottes there'));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(of: find.byKey(const ValueKey('role-0-vegetable')), matching: find.text('Choose a vegetable')),
+      findsOneWidget,
+    );
+
+    draft = await draftRepository.load();
+    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Couscous']);
+    expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Saumon', 'Basmati rice', 'Carottes']);
+    expect(draft.preview.slots[2].anchorItems.last.role, AnchorRole.vegetable);
+  });
+
   testWidgets('suggesting another ingredient without an API key asks for one instead of calling the AI', (tester) async {
     final draftRepository = MealPlanDraftRepository();
     await draftRepository.save(

@@ -16,6 +16,7 @@ import '../widgets/anchor_picker_dialog.dart';
 import '../widgets/carb_picker_dialog.dart';
 import '../widgets/ingredient_list_dialog.dart';
 import '../widgets/meal_slot_full_card.dart';
+import '../widgets/meal_swap_dialog.dart';
 import '../widgets/suggestion_request_dialog.dart';
 import 'planif_screen.dart';
 import 'planif_structure_screen.dart';
@@ -512,6 +513,98 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
     await _saveDraft();
   }
 
+  static String _roleNoun(AnchorRole role) => switch (role) {
+    AnchorRole.protein => 'protein',
+    AnchorRole.carb => 'carb',
+    AnchorRole.vegetable => 'vegetable',
+    AnchorRole.other => 'extra item',
+  };
+
+  String _mealLabel(MealSlotPreview slot) => '${_capitalize(slot.mealType.name)} · ${slot.protein}';
+
+  // Where [anchor] could go on "Swap with another meal": every item playing
+  // the same part in another meal (to trade places with), or - for a meal
+  // with none - that meal itself (to move it there). Never another meal's
+  // item with the same name, which would leave a meal with it twice.
+  List<MealSwapTarget> _swapTargets(int slotIndex, AnchorItem anchor) {
+    final role = _roleOf(anchor);
+    final ownKeys = {
+      for (final a in _preview.slots[slotIndex].anchorItems)
+        if (!identical(a, anchor)) _anchorNameKey(a.name),
+    };
+    final targets = <MealSwapTarget>[];
+    for (var i = 0; i < _preview.slots.length; i++) {
+      final slot = _preview.slots[i];
+      if (i == slotIndex || slot.anchorItems.any((a) => _anchorNameKey(a.name) == _anchorNameKey(anchor.name))) {
+        continue;
+      }
+      final sameRole = slot.anchorItems.where((a) => _roleOf(a) == role).toList();
+      if (sameRole.isEmpty) {
+        targets.add(MealSwapTarget(slotIndex: i, mealLabel: _mealLabel(slot)));
+      } else {
+        targets.addAll([
+          for (final item in sameRole)
+            if (!ownKeys.contains(_anchorNameKey(item.name)))
+              MealSwapTarget(slotIndex: i, mealLabel: _mealLabel(slot), item: item),
+        ]);
+      }
+    }
+    return targets;
+  }
+
+  // Trades [anchor] with the same part of another meal (e.g. lunch's
+  // vegetable for supper's), or moves it to a meal that has none. Both
+  // meals' recipes no longer match, so both are dropped.
+  Future<void> _swapWithMeal(int slotIndex, AnchorItem anchor) async {
+    final targets = _swapTargets(slotIndex, anchor);
+    if (targets.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('No other meal to swap ${anchor.name} with.')));
+      return;
+    }
+    final target = await showMealSwapDialog(
+      context,
+      ingredient: anchor.name,
+      noun: _roleNoun(_roleOf(anchor)),
+      targets: targets,
+    );
+    if (target == null || !mounted || _busy) return;
+    final source = _preview.slots[slotIndex];
+    final other = _preview.slots[target.slotIndex];
+    // Either item may have changed while the dialog was open.
+    if (!source.anchorItems.any((a) => identical(a, anchor))) return;
+    if (target.item != null && !other.anchorItems.any((a) => identical(a, target.item))) return;
+
+    setState(() {
+      final slots = [..._preview.slots];
+      slots[slotIndex] = source.copyWith(
+        anchorItems: [
+          for (final a in source.anchorItems)
+            if (!identical(a, anchor)) a else if (target.item != null) target.item!,
+        ],
+      );
+      slots[target.slotIndex] = other.copyWith(
+        anchorItems: target.item == null
+            ? [...other.anchorItems, anchor]
+            : [for (final a in other.anchorItems) identical(a, target.item) ? anchor : a],
+      );
+      _preview = MealPlanPreview(slots: slots);
+      _slotRecipes[slotIndex] = null;
+      _slotRecipes[target.slotIndex] = null;
+    });
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            target.item == null
+                ? 'Moved ${anchor.name} to ${target.mealLabel}.'
+                : 'Swapped ${anchor.name} with ${target.item!.name} (${target.mealLabel}).',
+          ),
+        ),
+      );
+    }
+    await _saveDraft();
+  }
+
   void _jumpToMeal(int index) => _showMeal(index);
 
   // Set explicitly by the AI's suggestion or the picker it came from. Only
@@ -850,8 +943,8 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
                 _buildIngredientCard(index, _preview.slots[index]),
                 const SizedBox(height: 12),
                 Text(
-                  'Every meal needs a carb. Tap an ingredient to pick another deal or type your own, or tap ✨ to '
-                  'have one suggested. Swipe left or right for the other meals. Recipes keep every ingredient you '
+                  'Every meal needs a carb. Tap an ingredient to pick another deal or type your own, tap ✨ to '
+                  'have one suggested, or tap ⇄ to swap it with another meal\'s. Swipe left or right for the other meals. Recipes keep every ingredient you '
                   'confirm here - they may add another deal item, but never drop one.',
                   style: textTheme.bodySmall,
                 ),
@@ -1141,6 +1234,15 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
                 ],
               ),
             ),
+            // A meal's protein is what its slot is planned around, so only
+            // the other parts of the meal move between meals.
+            if (_roleOf(anchor) != AnchorRole.protein && _preview.slots.length > 1)
+              IconButton(
+                icon: const Icon(Icons.swap_horiz, size: 20),
+                tooltip: 'Swap with another meal',
+                visualDensity: VisualDensity.compact,
+                onPressed: disabled ? null : () => _swapWithMeal(slotIndex, anchor),
+              ),
             IconButton(
               icon: isSuggesting
                   ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))

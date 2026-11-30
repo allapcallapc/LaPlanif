@@ -1234,9 +1234,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
                 ],
               ),
             ),
-            // A meal's protein is what its slot is planned around, so only
-            // the other parts of the meal move between meals.
-            if (_roleOf(anchor) != AnchorRole.protein && _preview.slots.length > 1)
+            if (_preview.slots.length > 1)
               IconButton(
                 icon: const Icon(Icons.swap_horiz, size: 20),
                 tooltip: 'Swap with another meal',

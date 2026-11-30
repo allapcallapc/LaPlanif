@@ -6761,8 +6761,14 @@ void main() {
     Finder swapButton(int slot, String name) =>
         find.descendant(of: _anchor(slot, name), matching: find.byTooltip('Swap with another meal'));
 
-    // The protein is what a meal is planned around, so it doesn't move.
-    expect(swapButton(0, 'Chicken thighs'), findsNothing);
+    // Proteins trade with any meal's protein, whatever its type - except one
+    // this meal already has.
+    await _tapVisible(tester, swapButton(0, 'Chicken thighs'));
+    expect(find.text('Trade for Tofu'), findsOneWidget);
+    expect(find.text('Trade for Saumon'), findsOneWidget);
+    expect(find.text('Trade for Pois chiches'), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
 
     // Every other meal already has chickpeas, so there's nowhere to swap them.
     await _tapVisible(tester, swapButton(0, 'Pois chiches'));
@@ -6824,6 +6830,15 @@ void main() {
     expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Couscous', 'Persil', 'Pois chiches']);
     expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Saumon', 'Pois chiches', 'Basmati rice', 'Carottes']);
     expect(draft.preview.slots[2].anchorItems.last.role, AnchorRole.vegetable);
+
+    // Trading the lunch's chicken for the fish supper's salmon.
+    await _tapVisible(tester, swapButton(0, 'Chicken thighs'));
+    await tester.tap(find.text('Trade for Saumon'));
+    await tester.pumpAndSettle();
+    expect(inRow(0, 'protein', 'Saumon'), findsOneWidget);
+    draft = await draftRepository.load();
+    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Saumon', 'Couscous', 'Persil', 'Pois chiches']);
+    expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Chicken thighs', 'Pois chiches', 'Basmati rice', 'Carottes']);
   });
 
   testWidgets('suggesting another ingredient without an API key asks for one instead of calling the AI', (tester) async {

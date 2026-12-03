@@ -7,11 +7,18 @@ import '../models/meal_plan_preview.dart';
 /// that meal has nothing in the same part of the meal - it simply moves
 /// there.
 class MealSwapTarget {
-  const MealSwapTarget({required this.slotIndex, required this.mealLabel, this.item});
+  const MealSwapTarget({required this.slotIndex, required this.mealLabel, this.item, this.hasRecipe = false});
 
   final int slotIndex;
+
+  /// Names the meal, telling apart two meals of the same type and protein.
   final String mealLabel;
   final AnchorItem? item;
+
+  /// Whether that meal's recipe is already generated - the swap discards it.
+  final bool hasRecipe;
+
+  bool isSameAs(MealSwapTarget other) => slotIndex == other.slotIndex && identical(item, other.item);
 }
 
 /// Asks which other meal [ingredient] should trade places with, among
@@ -38,7 +45,10 @@ Future<MealSwapTarget?> showMealSwapDialog(
                 leading: const Icon(Icons.swap_horiz),
                 title: Text(target.mealLabel),
                 subtitle: Text(
-                  target.item == null ? 'No $noun - moves $ingredient there' : 'Trade for ${target.item!.name}',
+                  [
+                    target.item == null ? 'No $noun - moves $ingredient there' : 'Trade for ${target.item!.name}',
+                    if (target.hasRecipe) 'discards its recipe',
+                  ].join(' - '),
                 ),
                 onTap: () => Navigator.pop(context, target),
               ),

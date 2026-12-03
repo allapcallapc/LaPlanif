@@ -84,13 +84,13 @@ class MealSlotPreview {
   /// every meal instance in the slot - not one recipe per instance.
   int get totalPortionsNeeded => count * portionsPerMeal;
 
-  MealSlotPreview copyWith({List<AnchorItem>? anchorItems}) => MealSlotPreview(
+  MealSlotPreview copyWith({String? protein, List<AnchorItem>? anchorItems, String? note}) => MealSlotPreview(
     mealType: mealType,
-    protein: protein,
+    protein: protein ?? this.protein,
     count: count,
     portionsPerMeal: portionsPerMeal,
     anchorItems: anchorItems ?? this.anchorItems,
-    note: note,
+    note: note ?? this.note,
   );
 
   Map<String, dynamic> toJson() => {

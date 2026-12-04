@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.7.0](https://github.com/allapcallapc/LaPlanif/compare/v0.6.0...v0.7.0) (2026-12-04)
+
+
+### Features
+
+* swap an ingredient with another meal ([#61](https://github.com/allapcallapc/LaPlanif/issues/61)) ([8f56965](https://github.com/allapcallapc/LaPlanif/commit/8f56965818b579224bfc841aa32359fa29b0fd48))
+
 ## [0.6.0](https://github.com/allapcallapc/LaPlanif/compare/v0.5.0...v0.6.0) (2026-11-24)
 
 

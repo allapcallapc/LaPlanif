@@ -21,13 +21,25 @@ class MealSwapTarget {
   bool isSameAs(MealSwapTarget other) => slotIndex == other.slotIndex && identical(item, other.item);
 }
 
+/// Which recipes a swap would discard: this meal's ([currentHasRecipe]),
+/// the other meal's, both, or none (null).
+String? _discards({required bool currentHasRecipe, required bool targetHasRecipe}) =>
+    switch ((currentHasRecipe, targetHasRecipe)) {
+      (true, true) => 'discards both recipes',
+      (true, false) => 'discards this meal\'s recipe',
+      (false, true) => 'discards its recipe',
+      (false, false) => null,
+    };
+
 /// Asks which other meal [ingredient] should trade places with, among
 /// [targets]. Resolves to the chosen target, or null when cancelled.
+/// [currentHasRecipe] says the swap discards this meal's recipe too.
 Future<MealSwapTarget?> showMealSwapDialog(
   BuildContext context, {
   required String ingredient,
   required String noun,
   required List<MealSwapTarget> targets,
+  bool currentHasRecipe = false,
 }) {
   return showDialog<MealSwapTarget>(
     context: context,
@@ -47,7 +59,7 @@ Future<MealSwapTarget?> showMealSwapDialog(
                 subtitle: Text(
                   [
                     target.item == null ? 'No $noun - moves $ingredient there' : 'Trade for ${target.item!.name}',
-                    if (target.hasRecipe) 'discards its recipe',
+                    ?_discards(currentHasRecipe: currentHasRecipe, targetHasRecipe: target.hasRecipe),
                   ].join(' - '),
                 ),
                 onTap: () => Navigator.pop(context, target),

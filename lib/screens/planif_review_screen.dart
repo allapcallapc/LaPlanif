@@ -65,10 +65,6 @@ class PlanifReviewScreen extends StatefulWidget {
 
 class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
   late MealPlanPreview _preview;
-  // The plan's structure. Starts as the confirmed config; trading proteins
-  // between meals of different protein types swaps those meals' protein
-  // labels here too, so "Suggest others" and the saved draft follow them.
-  late MealPlanConfig _config;
   // One entry per _preview slot, filled in as each meal's recipe is
   // generated - null means "not generated yet". Kept parallel to
   // _preview.slots rather than a sparse map so index lookups (current review
@@ -165,7 +161,6 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
   void initState() {
     super.initState();
     _preview = widget.initialPreview;
-    _config = widget.config;
     _slotRecipes = List.of(widget.initialSlotRecipes);
     _ingredientsConfirmed = widget.initialIngredientsConfirmed;
     if (_ingredientsConfirmed) _reviewIndex = _firstMissingRecipeIndex();
@@ -181,7 +176,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
     await widget.services.mealPlanDraftRepository
         .save(
           MealPlanDraft(
-            config: _config,
+            config: widget.config,
             preview: _preview,
             slotRecipes: _slotRecipes,
             ingredientsConfirmed: _ingredientsConfirmed,
@@ -214,7 +209,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
     if (request == null || !mounted) return;
 
     final recentlyUsed = await widget.services.mealHistoryRepository.recentlyUsed(
-      diversityWindowDays: _config.diversityWindowDays,
+      diversityWindowDays: widget.config.diversityWindowDays,
     );
     setState(() => _isPreviewLoading = true);
 
@@ -223,11 +218,11 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
       final preview = await controller.run(
         attempt: (model) => widget.services.previewService.previewMealPlan(
           apiKey: apiKey,
-          mealSlots: _config.mealSlots,
-          portionsPerMeal: _config.portionsPerMeal,
+          mealSlots: widget.config.mealSlots,
+          portionsPerMeal: widget.config.portionsPerMeal,
           items: widget.items,
           recentlyUsed: recentlyUsed,
-          dietaryNotes: _config.dietaryNotes,
+          dietaryNotes: widget.config.dietaryNotes,
           request: request,
           model: model,
         ),
@@ -281,7 +276,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
         if (i != index) ..._preview.slots[i].anchorItems,
     ];
     final recentlyUsed = await widget.services.mealHistoryRepository.recentlyUsed(
-      diversityWindowDays: _config.diversityWindowDays,
+      diversityWindowDays: widget.config.diversityWindowDays,
     );
 
     final controller = ModelFallbackController(models: widget.models, waitBeforeRetry: widget.services.rateLimitWait);
@@ -289,8 +284,9 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
       final result = await controller.run(
         attempt: (model) => widget.services.previewService.previewMealPlan(
           apiKey: apiKey,
-          mealSlots: [_config.mealSlots[index]],
-          portionsPerMeal: _config.portionsPerMeal,
+          // The meal's current label: a protein swap may have changed it.
+          mealSlots: [widget.config.mealSlots[index].copyWith(protein: _preview.slots[index].protein)],
+          portionsPerMeal: widget.config.portionsPerMeal,
           items: widget.items,
           alreadyUsedAnchors: alreadyUsedAnchors,
           otherSlots: [
@@ -298,7 +294,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
               if (i != index) _preview.slots[i],
           ],
           recentlyUsed: recentlyUsed,
-          dietaryNotes: _config.dietaryNotes,
+          dietaryNotes: widget.config.dietaryNotes,
           request: request,
           model: model,
         ),
@@ -440,7 +436,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
           role: effectiveRole,
           items: widget.items,
           alreadyUsedAnchors: otherAnchors,
-          dietaryNotes: _config.dietaryNotes,
+          dietaryNotes: widget.config.dietaryNotes,
           request: request,
           model: model,
         ),
@@ -569,10 +565,11 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
 
   // Trades [anchor] with the same part of another meal (e.g. lunch's
   // vegetable for supper's), or moves it to a meal that has none. Both
-  // meals' recipes no longer match, so both are dropped, and so are their
-  // notes, which described the old ingredients. Trading proteins between
-  // meals of different protein types (e.g. meat and fish) trades the meals'
-  // protein labels too, so each label still says what the meal is.
+  // meals' recipes no longer match, so both are dropped. A meal's note
+  // describes its protein and carb, so it's cleared when one of those
+  // changes. A meal whose only protein is now the one swapped in takes that
+  // protein's label (e.g. "fish" with the salmon), so the label still says
+  // what the meal is - only in this week's plan, never the saved structure.
   Future<void> _swapWithMeal(int slotIndex, AnchorItem anchor) async {
     if (_busy) return;
     final role = _roleOf(anchor);
@@ -589,7 +586,13 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
       );
       return;
     }
-    final chosen = await showMealSwapDialog(context, ingredient: anchor.name, noun: _roleNoun(role), targets: targets);
+    final chosen = await showMealSwapDialog(
+      context,
+      ingredient: anchor.name,
+      noun: _roleNoun(role),
+      targets: targets,
+      currentHasRecipe: _slotRecipes[slotIndex] != null,
+    );
     if (chosen == null || !mounted) return;
     // Anything may have changed while the dialog was open: only go ahead if
     // the choice is still on offer.
@@ -606,42 +609,48 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
 
     final source = _preview.slots[slotIndex];
     final other = _preview.slots[chosen.slotIndex];
-    final tradeLabels = role == AnchorRole.protein && chosen.item != null && source.protein != other.protein;
+    final sourceAnchors = [
+      for (final a in source.anchorItems)
+        if (!identical(a, anchor)) a else if (chosen.item != null) chosen.item!,
+    ];
+    final otherAnchors = chosen.item == null
+        ? [...other.anchorItems, anchor]
+        : [for (final a in other.anchorItems) identical(a, chosen.item) ? anchor : a];
+    // A meal's label follows a protein swapped in, when that's now its only
+    // protein - a meal keeping another protein keeps its label.
+    bool onlyProteinIs(List<AnchorItem> anchors, AnchorItem? item) {
+      final proteins = anchors.where((a) => _roleOf(a) == AnchorRole.protein).toList();
+      return item != null && proteins.length == 1 && identical(proteins.single, item);
+    }
+
+    final isProtein = role == AnchorRole.protein;
+    final clearsNotes = isProtein || role == AnchorRole.carb;
+    final updatedSource = source.copyWith(
+      protein: isProtein && onlyProteinIs(sourceAnchors, chosen.item) ? other.protein : null,
+      note: clearsNotes ? '' : null,
+      anchorItems: sourceAnchors,
+    );
+    final updatedOther = other.copyWith(
+      protein: isProtein && onlyProteinIs(otherAnchors, anchor) ? source.protein : null,
+      note: clearsNotes ? '' : null,
+      anchorItems: otherAnchors,
+    );
     setState(() {
       final slots = [..._preview.slots];
-      slots[slotIndex] = source.copyWith(
-        protein: tradeLabels ? other.protein : null,
-        note: '',
-        anchorItems: [
-          for (final a in source.anchorItems)
-            if (!identical(a, anchor)) a else if (chosen.item != null) chosen.item!,
-        ],
-      );
-      slots[chosen.slotIndex] = other.copyWith(
-        protein: tradeLabels ? source.protein : null,
-        note: '',
-        anchorItems: chosen.item == null
-            ? [...other.anchorItems, anchor]
-            : [for (final a in other.anchorItems) identical(a, chosen.item) ? anchor : a],
-      );
+      slots[slotIndex] = updatedSource;
+      slots[chosen.slotIndex] = updatedOther;
       _preview = MealPlanPreview(slots: slots);
-      if (tradeLabels) {
-        final mealSlots = [..._config.mealSlots];
-        if (slotIndex < mealSlots.length && chosen.slotIndex < mealSlots.length) {
-          mealSlots[slotIndex] = mealSlots[slotIndex].copyWith(protein: other.protein);
-          mealSlots[chosen.slotIndex] = mealSlots[chosen.slotIndex].copyWith(protein: source.protein);
-          _config = _config.copyWith(mealSlots: mealSlots);
-        }
-      }
       _slotRecipes[slotIndex] = null;
       _slotRecipes[chosen.slotIndex] = null;
     });
+    // Named as it is now, after the swap.
+    final otherLabel = _swapMealLabel(updatedOther);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
           chosen.item == null
-              ? 'Moved ${anchor.name} to ${chosen.mealLabel}.'
-              : 'Swapped ${anchor.name} with ${chosen.item!.name} from ${chosen.mealLabel}.',
+              ? 'Moved ${anchor.name} to $otherLabel.'
+              : 'Swapped ${anchor.name} with ${chosen.item!.name} from $otherLabel.',
         ),
       ),
     );
@@ -784,7 +793,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
           apiKey: apiKey,
           slots: [_preview.slots[index]],
           items: widget.items,
-          dietaryNotes: _config.dietaryNotes,
+          dietaryNotes: widget.config.dietaryNotes,
           request: request,
           model: model,
           groundingModels: widget.groundingModels,
@@ -930,7 +939,7 @@ class _PlanifReviewScreenState extends State<PlanifReviewScreen> {
           apiKey: apiKey,
           models: widget.models,
           groundingModels: widget.groundingModels,
-          initialConfig: _config,
+          initialConfig: widget.config,
         ),
       ),
     );

@@ -6764,8 +6764,9 @@ void main() {
     // Proteins trade with any meal's protein, whatever its type - except one
     // this meal already has.
     await _tapVisible(tester, swapButton(0, 'Chicken thighs'));
-    expect(find.text('Trade for Tofu - discards its recipe'), findsOneWidget);
-    expect(find.text('Trade for Saumon'), findsOneWidget);
+    // Lunch's recipe is ready too: each choice says which recipes it discards.
+    expect(find.text('Trade for Tofu - discards both recipes'), findsOneWidget);
+    expect(find.text("Trade for Saumon - discards this meal's recipe"), findsOneWidget);
     expect(find.text('Trade for Pois chiches'), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
@@ -6777,8 +6778,8 @@ void main() {
 
     // An extra item can move to either supper, which have no extras.
     await _tapVisible(tester, swapButton(0, 'Persil'));
-    expect(find.text('No extra item - moves Persil there - discards its recipe'), findsOneWidget);
-    expect(find.text('No extra item - moves Persil there'), findsOneWidget);
+    expect(find.text('No extra item - moves Persil there - discards both recipes'), findsOneWidget);
+    expect(find.text("No extra item - moves Persil there - discards this meal's recipe"), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
@@ -6787,12 +6788,11 @@ void main() {
     await tester.tap(swapButton(0, 'Brocoli'));
     await tester.pumpAndSettle();
     expect(find.text('Swap Brocoli with another meal'), findsOneWidget);
-    // Each meal is named with its current protein, and a meal whose recipe
-    // is ready says the swap discards it.
+    // Each meal is named with its current protein.
     expect(find.text('Supper · tofu (Tofu)'), findsOneWidget);
     expect(find.text('Supper · fish (Saumon)'), findsOneWidget);
-    expect(find.text('Trade for Carottes - discards its recipe'), findsOneWidget);
-    expect(find.text('No vegetable - moves Brocoli there'), findsOneWidget);
+    expect(find.text('Trade for Carottes - discards both recipes'), findsOneWidget);
+    expect(find.text("No vegetable - moves Brocoli there - discards this meal's recipe"), findsOneWidget);
 
     // Cancel changes nothing.
     await tester.tap(find.text('Cancel'));
@@ -6801,11 +6801,11 @@ void main() {
 
     await tester.tap(swapButton(0, 'Brocoli'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Trade for Carottes - discards its recipe'));
+    await tester.tap(find.text('Trade for Carottes - discards both recipes'));
     await tester.pumpAndSettle();
     expect(find.text('Swapped Brocoli with Carottes from Supper · tofu (Tofu).'), findsOneWidget);
-    // Both meals' notes described their old ingredients, so they're cleared.
-    expect(find.text('Chicken and broccoli.'), findsNothing);
+    // A meal's note is about its protein and carb, so a vegetable swap keeps it.
+    expect(find.text('Chicken and broccoli.'), findsOneWidget);
     expect(inRow(0, 'vegetable', 'Carottes'), findsOneWidget);
     expect(_anchor(0, 'Brocoli'), findsNothing);
     // Lunch's recipe no longer matches its ingredients.
@@ -6815,7 +6815,7 @@ void main() {
     expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Basmati rice', 'Carottes', 'Persil', 'Pois chiches']);
     expect(draft.preview.slots[1].anchorItems.map((a) => a.name), ['Tofu', 'Pois chiches', 'Quinoa', 'Brocoli']);
     expect(draft.slotRecipes, [null, null, null]);
-    expect(draft.preview.slots.map((s) => s.note), ['', '', 'Salmon.']);
+    expect(draft.preview.slots.map((s) => s.note), ['Chicken and broccoli.', 'Tofu bowl.', 'Salmon.']);
 
     // Carbs only trade, keeping one carb per meal - never move to a meal
     // without one.
@@ -6824,6 +6824,8 @@ void main() {
     await tester.tap(find.text('Trade for Couscous'));
     await tester.pumpAndSettle();
     expect(inRow(0, 'carb', 'Couscous'), findsOneWidget);
+    // A carb swap changes both meals, so their notes are cleared.
+    expect(find.text('Chicken and broccoli.'), findsNothing);
 
     // Moving to a meal with no vegetable adds it there and leaves this row empty.
     await tester.tap(swapButton(0, 'Carottes'));
@@ -6836,30 +6838,53 @@ void main() {
     );
 
     draft = await draftRepository.load();
-    expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Couscous', 'Persil', 'Pois chiches']);
+    expect(draft!.preview.slots.map((s) => s.note), ['', 'Tofu bowl.', '']);
+    expect(draft.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Couscous', 'Persil', 'Pois chiches']);
     expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Saumon', 'Pois chiches', 'Basmati rice', 'Carottes']);
     expect(draft.preview.slots[2].anchorItems.last.role, AnchorRole.vegetable);
 
     // Trading the lunch's chicken for the fish supper's salmon.
+    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+    await tester.pumpAndSettle();
     await _tapVisible(tester, swapButton(0, 'Chicken thighs'));
     await tester.tap(find.text('Trade for Saumon'));
     await tester.pumpAndSettle();
     expect(inRow(0, 'protein', 'Saumon'), findsOneWidget);
+    // The supper is named as it is after the swap.
+    expect(find.text('Swapped Chicken thighs with Saumon from Supper · fish (Chicken thighs).'), findsOneWidget);
     draft = await draftRepository.load();
     expect(draft!.preview.slots[0].anchorItems.map((a) => a.name), ['Saumon', 'Couscous', 'Persil', 'Pois chiches']);
     expect(draft.preview.slots[2].anchorItems.map((a) => a.name), ['Chicken thighs', 'Pois chiches', 'Basmati rice', 'Carottes']);
-    // Meat and fish traded places, so the two meals' protein labels trade too.
+    // Salmon is now lunch's only protein, so lunch is labelled fish. The
+    // supper still has its chickpeas, so it keeps its own label.
     expect(find.text('Lunch · fish'), findsOneWidget);
-    expect(draft.preview.slots.map((s) => s.protein), ['fish', 'tofu', 'meat']);
-    expect(draft.config.mealSlots.map((s) => s.protein), ['fish', 'tofu', 'meat']);
-    // The meals' configured ids and counts don't move.
-    expect(draft.config.mealSlots.map((s) => s.id), ['lunch-meat', 'supper-tofu', 'supper-fish']);
+    expect(draft.preview.slots.map((s) => s.protein), ['fish', 'tofu', 'fish']);
+    // Only this week's plan changes, never the saved structure.
+    expect(draft.config.mealSlots.map((s) => s.protein), ['meat', 'tofu', 'fish']);
     expect(draft.preview.slots.map((s) => s.count), [3, 2, 2]);
   });
 
-  testWidgets('a carb only trades, and a swap whose meal changed meanwhile does nothing', (tester) async {
+  testWidgets('a carb only trades, a meal\'s label follows its only protein, and a stale swap does nothing', (
+    tester,
+  ) async {
     _useTallView(tester);
     final draftRepository = MealPlanDraftRepository();
+    final aiConfigRepo = AiConfigRepository();
+    await aiConfigRepo.saveApiKey('sk-test');
+    final previewService = _FakePreviewService(
+      (mealSlots, portionsPerMeal, items) async => MealPlanPreview(
+        slots: [
+          MealSlotPreview(
+            mealType: MealType.lunch,
+            protein: mealSlots.single.protein,
+            count: 3,
+            portionsPerMeal: 2,
+            anchorItems: const [AnchorItem(name: 'Lentilles', store: 'IGA', role: AnchorRole.protein)],
+            note: 'Lentil stew.',
+          ),
+        ],
+      ),
+    );
     await draftRepository.save(
       const MealPlanDraft(
         config: MealPlanConfig(
@@ -6868,6 +6893,7 @@ void main() {
           mealSlots: [
             MealSlot(id: 'lunch-meat', mealType: MealType.lunch, protein: 'meat', count: 3),
             MealSlot(id: 'supper-tofu', mealType: MealType.supper, protein: 'tofu', count: 2),
+            MealSlot(id: 'supper-fish', mealType: MealType.supper, protein: 'fish', count: 2),
           ],
         ),
         preview: MealPlanPreview(
@@ -6891,24 +6917,43 @@ void main() {
               portionsPerMeal: 2,
               anchorItems: [
                 AnchorItem(name: 'Tofu', store: 'IGA', role: AnchorRole.protein),
+                AnchorItem.pantry('Pois chiches', role: AnchorRole.protein),
                 AnchorItem(name: 'Carottes', store: 'IGA', role: AnchorRole.vegetable),
               ],
               note: 'Tofu bowl.',
             ),
+            MealSlotPreview(
+              mealType: MealType.supper,
+              protein: 'fish',
+              count: 2,
+              portionsPerMeal: 2,
+              anchorItems: [],
+              note: 'Fish.',
+            ),
           ],
         ),
-        slotRecipes: [null, null],
+        slotRecipes: [null, null, null],
       ),
     );
 
     await tester.pumpWidget(
       MaterialApp(
-        home: PlanifScreen(repository: StoreConfigRepository(), mealPlanDraftRepository: draftRepository),
+        home: PlanifScreen(
+          repository: StoreConfigRepository(),
+          mealPlanDraftRepository: draftRepository,
+          aiConfigRepository: aiConfigRepo,
+          previewService: previewService,
+        ),
       ),
     );
     await tester.pumpAndSettle();
     await tester.tap(find.text('Continue planning'));
     await tester.pumpAndSettle();
+
+    Future<void> clearSnackBars() async {
+      tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).clearSnackBars();
+      await tester.pumpAndSettle();
+    }
 
     Finder swapButton(String name) =>
         find.descendant(of: _anchor(0, name), matching: find.byTooltip('Swap with another meal'));
@@ -6918,8 +6963,7 @@ void main() {
     await _tapVisible(tester, swapButton('Basmati rice'));
     expect(find.text('No other meal has a carb to trade Basmati rice for.'), findsOneWidget);
     expect(find.text('Swap Basmati rice with another meal'), findsNothing);
-    tester.state<ScaffoldMessengerState>(find.byType(ScaffoldMessenger)).removeCurrentSnackBar();
-    await tester.pumpAndSettle();
+    await clearSnackBars();
 
     // The vegetable is removed while the dialog is open: picking a target
     // then swaps nothing and says so.
@@ -6930,9 +6974,44 @@ void main() {
     await tester.tap(find.text('Trade for Carottes'));
     await tester.pumpAndSettle();
     expect(find.text('The meals changed meanwhile - nothing was swapped. Try again.'), findsOneWidget);
-    final draft = await draftRepository.load();
-    expect(draft!.preview.slots[1].anchorItems.map((a) => a.name), ['Tofu', 'Carottes']);
+    var draft = await draftRepository.load();
+    expect(draft!.preview.slots[1].anchorItems.map((a) => a.name), ['Tofu', 'Pois chiches', 'Carottes']);
     expect(draft.preview.slots[0].anchorItems.map((a) => a.name), ['Chicken thighs', 'Basmati rice']);
+    await clearSnackBars();
+
+    // Trading the chicken for one of the tofu supper's two proteins: lunch's
+    // only protein is now chickpeas, so it takes the supper's label; the
+    // supper still has its tofu, so it keeps its own.
+    await _tapVisible(tester, swapButton('Chicken thighs'));
+    expect(find.text('No protein - moves Chicken thighs there'), findsOneWidget);
+    await tester.tap(find.text('Trade for Pois chiches'));
+    await tester.pumpAndSettle();
+    expect(find.text('Swapped Chicken thighs with Pois chiches from Supper · tofu (Tofu).'), findsOneWidget);
+    await clearSnackBars();
+    draft = await draftRepository.load();
+    expect(draft!.preview.slots.map((s) => s.protein), ['tofu', 'tofu', 'fish']);
+
+    // Moving the chickpeas to the fish supper, which has no protein: it takes
+    // lunch's label. Lunch, left with no protein, keeps its own until one is
+    // picked.
+    await _tapVisible(tester, swapButton('Pois chiches'));
+    await tester.tap(find.text('No protein - moves Pois chiches there'));
+    await tester.pumpAndSettle();
+    expect(find.text('Moved Pois chiches to Supper · tofu (Pois chiches).'), findsOneWidget);
+    await clearSnackBars();
+    draft = await draftRepository.load();
+    expect(draft!.preview.slots.map((s) => s.protein), ['tofu', 'tofu', 'tofu']);
+    // The saved structure never changes.
+    expect(draft.config.mealSlots.map((s) => s.protein), ['meat', 'tofu', 'fish']);
+
+    // "Suggest others" asks for the meal as it's labelled now.
+    await tester.tap(_inIngredientCard(0, find.text('Suggest others')));
+    await _confirmSuggestion(tester);
+    await tester.pumpAndSettle();
+    // (The fake answers with the label it was asked for.)
+    expect(_anchor(0, 'Lentilles'), findsOneWidget);
+    draft = await draftRepository.load();
+    expect(draft!.preview.slots[0].protein, 'tofu');
   });
 
   testWidgets('suggesting another ingredient without an API key asks for one instead of calling the AI', (tester) async {

@@ -388,7 +388,7 @@ class MealPlanPreviewService {
 
     final userText =
         'Meal: ${slot.mealType.name}, protein=${slot.protein}, count=${slot.count} days, '
-        'totalPortionsNeeded=${slot.totalPortionsNeeded}. Direction: ${slot.note}\n\n'
+        'totalPortionsNeeded=${slot.totalPortionsNeeded}.${slot.note.isEmpty ? '' : ' Direction: ${slot.note}'}\n\n'
         '${replacing == null ? 'No ingredient yet - propose one for this role: ${role.name}' : 'Ingredient to replace (role: ${role.name}): ${_anchorItemsInlineText([replacing])}'}\n\n'
         'The meal\'s other ingredients, which stay as they are:\n${_anchorItemsText(others)}\n\n'
         '${_requestText(request)}'

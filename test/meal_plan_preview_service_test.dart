@@ -774,6 +774,31 @@ void main() {
       expect(log.inputTokens, 40);
     });
 
+    test('gives the meal\'s direction only when it has one', () async {
+      final bodies = <String>[];
+      final service = MealPlanPreviewService(
+        client: MockClient((request) async {
+          bodies.add(request.body);
+          return replacementResponse({'name': 'Firm tofu', 'store': 'IGA', 'pantry': false});
+        }),
+        logRepository: AiCallLogRepository(),
+      );
+      for (final note in ['Chicken and rice.', '']) {
+        await service.suggestReplacement(
+          apiKey: 'test-key',
+          slot: slot.copyWith(note: note),
+          replacing: slot.anchorItems.first,
+          role: AnchorRole.protein,
+          items: items,
+          alreadyUsedAnchors: const [],
+          dietaryNotes: '',
+        );
+      }
+      expect(bodies.first, contains('Direction: Chicken and rice.'));
+      // A swap clears a meal's note, which no longer described it.
+      expect(bodies.last, isNot(contains('Direction:')));
+    });
+
     test('refuses an excluded item, the same ingredient, or one another meal uses, and logs it', () async {
       final cases = {
         {'name': 'Ground beef', 'store': 'Metro', 'pantry': false}: 'which you excluded',
